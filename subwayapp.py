@@ -1,23 +1,40 @@
 import datetime
-import os
-import dotenv
+
+import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
 
-
-api_key= st.secrets["seoulkey"]
-
-plt.rcParams["font.family"] = "NanumGothic"
-plt.rcParams["axes.unicode_minus"] = False
-
+# set_page_config는 가장 먼저 호출
 st.set_page_config(
     page_title="서울 지하철 승하차 인원 분석",
     page_icon="🚇",
     layout="wide",
 )
+
+# 인증키: Streamlit Secrets에서 읽기
+try:
+    api_key = st.secrets["seoulkey"]
+except (KeyError, FileNotFoundError):
+    st.error('인증키가 없습니다. Secrets에 seoulkey = "발급받은키" 를 등록해주세요.')
+    st.stop()
+
+
+def set_korean_font():
+    """설치된 한글 폰트를 찾아 적용 (클라우드: 나눔고딕, 윈도우: 맑은 고딕)"""
+    for path in fm.findSystemFonts():
+        if "NanumGothic" in path:
+            fm.fontManager.addfont(path)
+
+    installed = {font.name for font in fm.fontManager.ttflist}
+    for name in ["NanumGothic", "Malgun Gothic", "AppleGothic"]:
+        if name in installed:
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+
 
 st.markdown(
     """
@@ -52,6 +69,7 @@ st.markdown(
         margin-bottom: 10px;
         box-shadow: 0 2px 8px rgba(255, 126, 179, 0.08);
         font-size: 1.05rem;
+        color: #333333;
     }
     </style>
     """,
@@ -71,7 +89,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown(
-    f"<div class='sub-caption'>조회 기준일: <b>{formatted_date}</b> · 서울 열린데이터광장 실시간 통계 시각화</div>",
+    f"<div class='sub-caption'>조회 기준일: <b>{formatted_date}</b> · 서울 열린데이터광장 통계 시각화</div>",
     unsafe_allow_html=True,
 )
 
@@ -82,19 +100,26 @@ with st.expander("프로젝트 설명서"):
 
 st.divider()
 
-url = f"http://openapi.seoul.go.kr:8088/{인증키}/json/CardSubwayStatsNew/1/1000/{use_ymd}"
-response = requests.get(url)
-data = response.json()
+url = f"http://openapi.seoul.go.kr:8088/{api_key}/json/CardSubwayStatsNew/1/1000/{use_ymd}"
 
-if (
-    "CardSubwayStatsNew" not in data
-    or "row" not in data["CardSubwayStatsNew"]
-    or len(data["CardSubwayStatsNew"]["row"]) == 0
-):
-    st.warning("해당 사용일자의 데이터가 없습니다. 다른 날짜를 선택해주세요.")
+try:
+    response = requests.get(url, timeout=15)
+    response.raise_for_status()
+    data = response.json()
+except (requests.RequestException, ValueError) as e:
+    # 오류 메시지에는 인증키가 포함된 주소가 있을 수 있어 종류만 표시
+    st.error(f"API 요청에 실패했습니다. ({type(e).__name__}) 인증키와 네트워크를 확인해주세요.")
     st.stop()
 
-rows = data["CardSubwayStatsNew"]["row"]
+rows = data.get("CardSubwayStatsNew", {}).get("row", [])
+
+if not rows:
+    message = data.get("RESULT", {}).get("MESSAGE", "")
+    st.warning("해당 사용일자의 데이터가 없습니다. 다른 날짜를 선택해주세요.")
+    if message:
+        st.caption(f"API 응답: {message}")
+    st.stop()
+
 df = pd.DataFrame(rows)
 df["GTON_TNOPE"] = pd.to_numeric(df["GTON_TNOPE"], errors="coerce")
 df["GTOFF_TNOPE"] = pd.to_numeric(df["GTOFF_TNOPE"], errors="coerce")
@@ -128,15 +153,15 @@ df["역명(호선명)"] = df["SBWY_STNS_NM"] + "(" + df["SBWY_ROUT_LN_NM"] + ")"
 grouped = df.groupby("역명(호선명)", as_index=False)[["GTON_TNOPE", "GTOFF_TNOPE", "총승객수"]].sum()
 top10 = grouped.sort_values(by="총승객수", ascending=False).head(10)
 
+# 스타일이 폰트 설정을 덮어쓰므로, 스타일 다음에 폰트 적용
 plt.style.use("seaborn-v0_8-whitegrid")
-plt.rcParams["font.family"] = "Malgun Gothic"
-plt.rcParams["axes.unicode_minus"] = False
+set_korean_font()
 
 fig, ax1 = plt.subplots(figsize=(14, 7), facecolor="#FFFDF9")
 ax1.set_facecolor("#FFFDF9")
 
 x = np.arange(len(top10))
-bars = ax1.bar(
+ax1.bar(
     x,
     top10["총승객수"],
     width=0.72,
@@ -152,7 +177,7 @@ ax1.xaxis.grid(False)
 ax1.spines["top"].set_visible(False)
 
 ax2 = ax1.twinx()
-line1 = ax2.plot(
+ax2.plot(
     x,
     top10["GTON_TNOPE"],
     marker="o",
@@ -161,7 +186,7 @@ line1 = ax2.plot(
     color="#FF7F11",
     label="승차총승객수",
 )
-line2 = ax2.plot(
+ax2.plot(
     x,
     top10["GTOFF_TNOPE"],
     marker="s",
@@ -171,8 +196,13 @@ line2 = ax2.plot(
     label="하차총승객수",
 )
 ax2.set_ylabel("승하차 승객수", fontsize=11, fontweight="bold", color="#444444")
-ax2.set_yticks(np.arange(0, 140001, 20000))
-ax2.set_ylim(0, 140000)
+
+# 기본 범위는 0~140,000, 데이터가 더 크면 자동으로 늘림
+line_max = top10[["GTON_TNOPE", "GTOFF_TNOPE"]].max().max()
+upper = max(140000, int(np.ceil(line_max / 20000)) * 20000)
+ax2.set_ylim(0, upper)
+ax2.set_yticks(np.arange(0, upper + 1, 20000))
+ax2.grid(False)
 ax2.spines["top"].set_visible(False)
 
 ax1.set_xticks(x)
@@ -182,7 +212,8 @@ ax2.tick_params(axis="y", colors="#555555")
 
 handles1, labels1 = ax1.get_legend_handles_labels()
 handles2, labels2 = ax2.get_legend_handles_labels()
-ax1.legend(
+# ax2에 범례를 두어야 선 그래프에 가려지지 않음
+ax2.legend(
     handles1 + handles2,
     labels1 + labels2,
     loc="upper right",
@@ -192,7 +223,7 @@ ax1.legend(
     fontsize=10,
 )
 
-plt.title(
+ax1.set_title(
     f"[{formatted_date}] 지하철 역명(호선명) 기준 승하차 인원 상위 10개 항목",
     fontsize=14,
     fontweight="bold",
@@ -200,5 +231,6 @@ plt.title(
     color="#222222",
 )
 
-plt.tight_layout()
+fig.tight_layout()
 st.pyplot(fig)
+plt.close(fig)
