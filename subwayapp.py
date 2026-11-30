@@ -22,18 +22,9 @@ except (KeyError, FileNotFoundError):
     st.stop()
 
 
-def set_korean_font():
-    """설치된 한글 폰트를 찾아 적용 (클라우드: 나눔고딕, 윈도우: 맑은 고딕)"""
-    for path in fm.findSystemFonts():
-        if "NanumGothic" in path:
-            fm.fontManager.addfont(path)
-
-    installed = {font.name for font in fm.fontManager.ttflist}
-    for name in ["NanumGothic", "Malgun Gothic", "AppleGothic"]:
-        if name in installed:
-            plt.rcParams["font.family"] = name
-            break
-    plt.rcParams["axes.unicode_minus"] = False
+          
+plt.rcParams['font.family'] = 'NanumGothic'
+plt.rcParams["axes.unicode_minus"] = False
 
 
 st.markdown(
@@ -155,7 +146,7 @@ top10 = grouped.sort_values(by="총승객수", ascending=False).head(10)
 
 # 스타일이 폰트 설정을 덮어쓰므로, 스타일 다음에 폰트 적용
 plt.style.use("seaborn-v0_8-whitegrid")
-set_korean_font()
+# set_korean_font()
 
 fig, ax1 = plt.subplots(figsize=(14, 7), facecolor="#FFFDF9")
 ax1.set_facecolor("#FFFDF9")
