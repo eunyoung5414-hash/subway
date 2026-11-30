@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-dotenv.load_dotenv()
+
 api_key= st.secrets["seoulkey"]
 
 plt.rcParams["font.family"] = "NanumGothic"
